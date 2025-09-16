@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Task Management</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>Karan_Task Manager</h1>
+            <p style="color: var(--text-secondary);">VIT-AP</p>
+        </header>
+
+        <div class="stats">
+            <div class="stat-card">
+                <div class="label">Total Tasks</div>
+                <div class="value" id="totalTasks">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Completed</div>
+                <div class="value" id="completedTasks">0</div>
+            </div>
+            <div class="stat-card">
+                <div class="label">Active</div>
+                <div class="value" id="activeTasks">0</div>
+            </div>
+        </div>
+
+        <div class="form-section">
+            <h2 style="margin-bottom: 20px;" id="formTitle">=> Add New Task</h2>
+            <form id="taskForm">
+                <input type="hidden" id="taskId">
+                <div class="form-group">
+                    <label for="title">Task Title *</label>
+                    <input type="text" id="title" required placeholder="Enter task title...">
+                </div>
+                <div class="form-group">
+                    <label for="description">Description</label>
+                    <textarea id="description" placeholder="Enter task description..."></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="priority">Priority</label>
+                        <select id="priority">
+                            <option value="low">Low</option>
+                            <option value="medium" selected>Medium</option>
+                            <option value="high">High</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="dueDate">Due Date</label>
+                        <input type="date" id="dueDate">
+                    </div>
+                </div>
+                <div style="display: flex; gap: 10px;">
+                    <button type="submit" class="btn btn-primary" id="submitBtn">
+                        <span id="submitText">Add Task</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary" id="cancelBtn" style="display: none;">
+                        Cancel
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <div class="task-filters">
+            <button class="filter-btn active" data-filter="all">All Tasks</button>
+            <button class="filter-btn" data-filter="active">Active</button>
+            <button class="filter-btn" data-filter="completed">Completed</button>
+            <button class="filter-btn" data-filter="high">High Priority</button>
+        </div>
+
+        <div class="tasks-container" id="tasksContainer">
+            <div class="empty-state">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 11l3 3L22 4"></path>
+                    <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>
+                </svg>
+                <h3>No tasks yet</h3>
+                <p>Start by adding your first task above!</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container"></div>
+
+    <script>
+        // Task Manager Application
+        class TaskManager {
+            constructor() {
+                this.tasks = this.loadTasks();
+                this.currentFilter = 'all';
+                this.editingTask = null;
+                this.init();
+            }
+
+            init() {
+                this.bindEvents();
+                this.updateStats();
+                this.renderTasks();
+            }
+
+            bindEvents() {
+                // Form submission
+                document.getElementById('taskForm').addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    this.handleSubmit();
+                });
+
+                // Cancel edit button
+                document.getElementById('cancelBtn').addEventListener('click', () => {
+                    this.cancelEdit();
+                });
+
+                // Filter buttons
+                document.querySelectorAll('.filter-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                        e.target.classList.add('active');
+                        this.currentFilter = e.target.dataset.filter;
+                        this.renderTasks();
+                    });
+                });
+
+                // Set minimum date to today
+                const today = new Date().toISOString().split('T')[0];
+                document.getElementById('dueDate').setAttribute('min', today);
+            }
+
+            loadTasks() {
+                const stored = localStorage.getItem('tasks');
+                return stored ? JSON.parse(stored) : [];
+            }
+
+            saveTasks() {
+                localStorage.setItem('tasks', JSON.stringify(this.tasks));
+            }
+
+            handleSubmit() {
+                const title = document.getElementById('title').value.trim();
+                const description = document.getElementById('description').value.trim();
+                const priority = document.getElementById('priority').value;
+                const dueDate = document.getElementById('dueDate').value;
+
+                if (!title) {
+                    this.showToast('Please enter a task title', 'error');
+                    return;
+                }
+
+                if (this.editingTask) {
+                    // Update existing task
+                    const task = this.tasks.find(t => t.id === this.editingTask);
+                    if (task) {
+                        task.title = title;
+                        task.description = description;
+                        task.priority = priority;
+                        task.dueDate = dueDate;
+                        task.updatedAt = new Date().toISOString();
+                    }
+                    this.showToast('Task updated successfully!', 'success');
+                    this.cancelEdit();
+                } else {
+                    // Create new task
+                    const task = {
+                        id: Date.now().toString(),
+                        title,
+                        description,
+                        priority,
+                        dueDate,
+                        completed: false,
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString()
+                    };
+                    this.tasks.unshift(task);
+                    this.showToast('Task added successfully!', 'success');
+                }
+
+                this.saveTasks();
+                this.updateStats();
+                this.renderTasks();
+                document.getElementById('taskForm').reset();
+            }
+
+            editTask(id) {
+                const task = this.tasks.find(t => t.id === id);
+                if (!task) return;
+
+                this.editingTask = id;
+                document.getElementById('taskId').value = id;
+                document.getElementById('title').value = task.title;
+                document.getElementById('description').value = task.description;
+                document.getElementById('priority').value = task.priority;
+                document.getElementById('dueDate').value = task.dueDate;
+
+                document.getElementById('formTitle').textContent = '✏️ Edit Task';
+                document.getElementById('submitText').textContent = 'Update Task';
+                document.getElementById('cancelBtn').style.display = 'block';
+
+                // Scroll to form
+                document.querySelector('.form-section').scrollIntoView({ behavior: 'smooth' });
+            }
+
+            cancelEdit() {
+                this.editingTask = null;
+                document.getElementById('taskForm').reset();
+                document.getElementById('formTitle').textContent = '➕ Add New Task';
+                document.getElementById('submitText').textContent = 'Add Task';
+                document.getElementById('cancelBtn').style.display = 'none';
+            }
+
+            deleteTask(id) {
+                if (confirm('Are you sure you want to delete this task?')) {
+                    this.tasks = this.tasks.filter(t => t.id !== id);
+                    this.saveTasks();
+                    this.updateStats();
+                    this.renderTasks();
+                    this.showToast('Task deleted successfully!', 'success');
+                }
+            }
+
+            toggleComplete(id) {
+                const task = this.tasks.find(t => t.id === id);
+                if (task) {
+                    task.completed = !task.completed;
+                    task.updatedAt = new Date().toISOString();
+                    this.saveTasks();
+                    this.updateStats();
+                    this.renderTasks();
+                    this.showToast(
+                        task.completed ? 'Task marked as complete!' : 'Task marked as active!',
+                        'success'
+                    );
+                }
+            }
+
+            getFilteredTasks() {
+                switch (this.currentFilter) {
+                    case 'active':
+                        return this.tasks.filter(t => !t.completed);
+                    case 'completed':
+                        return this.tasks.filter(t => t.completed);
+                    case 'high':
+                        return this.tasks.filter(t => t.priority === 'high');
+                    default:
+                        return this.tasks;
+                }
+            }
+
+            updateStats() {
+                const total = this.tasks.length;
+                const completed = this.tasks.filter(t => t.completed).length;
+                const active = total - completed;
+
+                document.getElementById('totalTasks').textContent = total;
+                document.getElementById('completedTasks').textContent = completed;
+                document.getElementById('activeTasks').textContent = active;
+            }
+
+            formatDate(dateString) {
+                if (!dateString) return '';
+                const date = new Date(dateString);
+                return date.toLocaleDateString('en-US', { 
+                    month: 'short', 
+                    day: 'numeric', 
+                    year: 'numeric' 
+                });
+            }
+
+            renderTasks() {
+                const container = document.getElementById('tasksContainer');
+                const tasks = this.getFilteredTasks();
+
+                if (tasks.length === 0) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M9 11l3 3L22 4"></path>
+                                <path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path>
+                            </svg>
+                            <h3>No tasks found</h3>
+                            <p>${this.currentFilter === 'all' ? 'Start by adding your first task above!' : 'Try changing the filter to see more tasks.'}</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                container.innerHTML = tasks.map(task => `
+                    <div class="task-card ${task.completed ? 'completed' : ''}">
+                        <div class="task-header">
+                            <h3 class="task-title">${this.escapeHtml(task.title)}</h3>
+                            <span class="task-priority priority-${task.priority}">${task.priority}</span>
+                        </div>
+                        ${task.description ? `<p class="task-description">${this.escapeHtml(task.description)}</p>` : ''}
+                        <div class="task-meta">
+                            <div class="task-date">
+                                ${task.dueDate ? `📅 Due: ${this.formatDate(task.dueDate)}` : ''}
+                            </div>
+                            <div class="task-actions">
+                                <button class="icon-btn complete-btn" onclick="taskManager.toggleComplete('${task.id}')" title="${task.completed ? 'Mark as active' : 'Mark as complete'}">
+                                    ${task.completed ? '↩️' : '✓'}
+                                </button>
+                                <button class="icon-btn edit-btn" onclick="taskManager.editTask('${task.id}')" title="Edit task">
+                                    ✏️
+                                </button>
+                                <button class="icon-btn delete-btn" onclick="taskManager.deleteTask('${task.id}')" title="Delete task">
+                                    🗑️
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+
+            showToast(message, type = 'success') {
+                // Remove existing toasts
+                document.querySelectorAll('.toast').forEach(toast => toast.remove());
+
+                const toast = document.createElement('div');
+                toast.className = `toast ${type}`;
+                
+                const icons = {
+                    success: '✓',
+                    error: '✗',
+                    warning: '⚠️'
+                };
+
+                toast.innerHTML = `
+                    <span style="font-size: 1.2em; margin-right: 8px;">${icons[type] || icons.success}</span>
+                    <span>${this.escapeHtml(message)}</span>
+                `;
+
+                document.body.appendChild(toast);
+
+                // Auto remove after 3 seconds
+                setTimeout(() => {
+                    if (toast.parentNode) {
+                        toast.style.animation = 'slideOut 0.3s ease-out';
+                        setTimeout(() => {
+                            if (toast.parentNode) {
+                                toast.remove();
+                            }
+                        }, 300);
+                    }
+                }, 3000);
+            }
+        }
+
+        // Initialize the application
+        const taskManager = new TaskManager();
+    </script>
+</body>
+</html>
